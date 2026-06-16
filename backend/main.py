@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from conductor import Conductor
 from events import EventBus
 from permissions import PermissionManager
+from reaper import ProcessReaper
 from tasks import TaskManager, build_orchestrator_server
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,7 +26,8 @@ FRONTEND = ROOT / "frontend" / "index.html"
 
 bus = EventBus()
 permissions = PermissionManager(bus)
-task_manager = TaskManager(bus, permissions, SANDBOX)
+reaper = ProcessReaper(ROOT / ".observatory_pids")
+task_manager = TaskManager(bus, permissions, SANDBOX, reaper)
 orchestrator = build_orchestrator_server(task_manager)
 conductor = Conductor(bus, permissions, orchestrator, cwd=str(SANDBOX))
 
@@ -35,11 +37,16 @@ async def lifespan(app: FastAPI):
     SANDBOX.mkdir(parents=True, exist_ok=True)
     if os.environ.get("ANTHROPIC_API_KEY"):
         print("WARNING: ANTHROPIC_API_KEY is set; the SDK will bill the API, not your subscription.")
+    reaped = reaper.reap_orphans()  # clean up any subprocesses a prior hard kill left behind
+    if reaped:
+        print(f"Reaped {reaped} orphaned subprocess(es) from a previous run.")
     await conductor.start()
+    reaper.persist()
     print("Conductor ready. Open http://localhost:8000")
     yield
     await task_manager.shutdown()
     await conductor.stop()
+    reaper.kill_tree()  # belt-and-suspenders: ensure no worker subprocess survives
 
 
 app = FastAPI(lifespan=lifespan)

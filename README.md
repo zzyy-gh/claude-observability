@@ -97,6 +97,7 @@ backend/
   hooks.py        Pre/PostToolUse: activity events, permission gate, plan capture
   dispatch.py     SDK messages -> clean UI events
   events.py       WebSocket broadcast bus
+  reaper.py       kills worker subprocesses on exit; reaps orphans on startup
 frontend/
   index.html      single-file UI (no build step)
 tests/

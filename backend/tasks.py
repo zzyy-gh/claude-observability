@@ -54,10 +54,11 @@ class Task:
 
 
 class TaskManager:
-    def __init__(self, bus: EventBus, permissions: PermissionManager, sandbox: Path) -> None:
+    def __init__(self, bus: EventBus, permissions: PermissionManager, sandbox: Path, reaper=None) -> None:
         self.bus = bus
         self.permissions = permissions
         self.sandbox = sandbox
+        self.reaper = reaper
         self.tasks: dict[str, Task] = {}
         self._counter = 0
 
@@ -101,6 +102,8 @@ class TaskManager:
         task.client = client
         try:
             await client.connect()
+            if self.reaper is not None:
+                self.reaper.persist()  # record the new worker subprocess for orphan reaping
             await client.query(task.goal)
             async for msg in client.receive_messages():
                 await dispatch_message(self.bus, task.id, msg)
