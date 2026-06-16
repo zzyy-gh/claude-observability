@@ -1,0 +1,21 @@
+{
+  "_comment": "Merge these hooks into your ~/.claude/settings.json to stream your real CLI tool calls into the Observatory's activity feed. Adjust the script path to where you cloned this project.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "python C:\\Users\\zzyy\\Desktop\\claude-observability\\cli-hook\\log_event.py"}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "python C:\\Users\\zzyy\\Desktop\\claude-observability\\cli-hook\\log_event.py"}
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent Observatory</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2127; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #2563eb; --tool: #2563eb; --hook: #94a3b8;
+    --perm: #d97706; --ok: #16a34a; --err: #dc2626; --think: #7c3aed;
+    --chip: #eef2f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font: 14px/1.5 -apple-system, Segoe UI, Roboto, sans-serif;
+    color: var(--ink); background: var(--bg); height: 100vh; display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px; padding: 10px 16px;
+    background: #111827; color: #fff; flex: 0 0 auto;
+  }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .2px; }
+  header .spacer { flex: 1; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #6b7280; display: inline-block; }
+  .dot.on { background: #34d399; } .dot.busy { background: #fbbf24; }
+  .pill { font-size: 12px; color: #cbd5e1; display: flex; align-items: center; gap: 6px; }
+  .toggle { display: flex; border: 1px solid #374151; border-radius: 6px; overflow: hidden; }
+  .toggle button { background: #1f2937; color: #cbd5e1; border: 0; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+  .toggle button.active { background: var(--accent); color: #fff; }
+  header .stop { background: #374151; color: #fff; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; }
+
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); min-height: 0; }
+  .col { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+  .col h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
+            margin: 0; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .scroll { flex: 1; overflow-y: auto; padding: 14px 16px; }
+
+  /* chat */
+  .msg { margin-bottom: 12px; max-width: 92%; }
+  .msg .who { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .msg .body { padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; word-wrap: break-word; }
+  .msg.user { margin-left: auto; }
+  .msg.user .body { background: var(--accent); color: #fff; }
+  .msg.assistant .body { background: var(--panel); border: 1px solid var(--line); }
+  .msg.assistant.streaming .body::after { content: '▍'; color: var(--muted); }
+  .think { border-left: 3px solid var(--think); background: #faf5ff; color: #4b1d95;
+           padding: 6px 10px; border-radius: 6px; font-size: 13px; margin-bottom: 12px; white-space: pre-wrap; }
+
+  /* plan / todos */
+  .plan { margin: 10px 16px 0; border: 1px solid var(--line); border-radius: 9px; background: #fffdf6; flex: 0 0 auto; }
+  .plan.hidden { display: none; }
+  .plan-head { font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+               padding: 7px 11px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+  .plan-head .live { color: var(--ok); font-weight: 700; font-size: 10px; }
+  ul.todos { list-style: none; margin: 0; padding: 7px 11px; }
+  ul.todos li { font-size: 13px; padding: 2px 0; display: flex; gap: 8px; align-items: flex-start; }
+  ul.todos .ico { flex: 0 0 14px; text-align: center; }
+  .todo-pending .ico { color: var(--muted); }
+  .todo-in_progress { font-weight: 600; } .todo-in_progress .ico { color: var(--accent); }
+  .todo-completed { color: var(--muted); text-decoration: line-through; } .todo-completed .ico { color: var(--ok); }
+  .task ul.todos { border-bottom: 1px solid var(--line); background: #fafafa; }
+
+  /* composer */
+  .composer { flex: 0 0 auto; display: flex; gap: 8px; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); }
+  .composer textarea { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font: inherit; height: 42px; }
+  .composer button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 16px; cursor: pointer; font-weight: 600; }
+
+  /* activity */
+  .filters { display: flex; gap: 6px; padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .filters label { font-size: 12px; background: var(--chip); padding: 3px 9px; border-radius: 20px; cursor: pointer; user-select: none; }
+  .filters input { display: none; }
+  .filters label.off { opacity: .4; }
+
+  .row { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
+         padding: 6px 9px; border-radius: 6px; margin-bottom: 7px; border: 1px solid var(--line); background: var(--panel); }
+  .row .tag { font-weight: 700; }
+  .row.tool { border-left: 3px solid var(--tool); }
+  .row.tool.running { background: #eff6ff; }
+  .row.tool.done { background: var(--panel); }
+  .row.tool .meta { color: var(--muted); }
+  .row.perm { border-left: 3px solid var(--perm); background: #fffbeb; }
+  .row.perm .tag { color: var(--perm); }
+  .row.perm .acts { margin-top: 6px; display: flex; gap: 8px; }
+  .row.perm button { border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; font-weight: 600; font-family: inherit; }
+  .row.perm .allow { background: var(--ok); color: #fff; } .row.perm .deny { background: var(--err); color: #fff; }
+  .row.perm.resolved { opacity: .6; } .row.perm.resolved .acts { display: none; }
+  .row.err { border-left: 3px solid var(--err); background: #fef2f2; color: var(--err); }
+
+  /* task cards */
+  .task { border: 1px solid var(--line); border-radius: 9px; margin-bottom: 10px; background: var(--panel); overflow: hidden; }
+  .task .head { display: flex; align-items: center; gap: 8px; padding: 8px 11px; background: #fafafa; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .task .head .id { font-family: ui-monospace, monospace; font-weight: 700; font-size: 12px; }
+  .task .head .goal { flex: 1; color: var(--ink); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 600; }
+  .badge.running { background: #dbeafe; color: #1d4ed8; }
+  .badge.completed { background: #dcfce7; color: #166534; }
+  .badge.failed { background: #fee2e2; color: #991b1b; }
+  .badge.cancelled, .badge.cancelling { background: #f3f4f6; color: #4b5563; }
+  .task .cancel { border: 0; background: #e5e7eb; border-radius: 6px; padding: 3px 9px; cursor: pointer; font-size: 11px; }
+  .task .log { padding: 8px 11px; font-family: ui-monospace, monospace; font-size: 12px; max-height: 230px; overflow-y: auto; }
+  .task.collapsed .log { display: none; }
+  .log .line { padding: 2px 0; white-space: pre-wrap; word-break: break-word; }
+  .log .line.tool { color: var(--tool); } .log .line.tooldone { color: var(--muted); }
+  .log .line.text { color: var(--ink); } .log .line.think { color: var(--think); }
+  .empty { color: var(--muted); font-size: 13px; padding: 20px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛰️ Agent Observatory</h1>
+  <span class="pill"><span id="conn" class="dot"></span><span id="connTxt">connecting…</span></span>
+  <span class="pill"><span id="state" class="dot"></span><span id="stateTxt">idle</span></span>
+  <div class="spacer"></div>
+  <span class="pill">Permissions</span>
+  <div class="toggle" id="modeToggle">
+    <button data-mode="ask" class="active">Ask</button>
+    <button data-mode="auto">Auto</button>
+  </div>
+  <button class="stop" id="stopBtn" title="Interrupt the conductor's current turn">■ Stop</button>
+</header>
+
+<main>
+  <section class="col">
+    <h2>Chat — one agent</h2>
+    <div id="planPanel" class="plan hidden">
+      <div class="plan-head">📋 Plan — what the agent intends <span class="live">● LIVE</span></div>
+      <ul class="todos" id="planList"></ul>
+    </div>
+    <div class="scroll" id="chat"></div>
+    <div class="composer">
+      <textarea id="input" placeholder="Talk to the agent… (you can send anytime, even while tasks run)"></textarea>
+      <button id="send">Send</button>
+    </div>
+  </section>
+  <section class="col">
+    <h2>Activity — everything that's happening</h2>
+    <div class="filters" id="filters">
+      <label data-f="tool"><input type="checkbox" checked> tools</label>
+      <label data-f="think"><input type="checkbox" checked> thinking</label>
+      <label data-f="perm"><input type="checkbox" checked> permissions</label>
+    </div>
+    <div class="scroll" id="activity"><div class="empty" id="emptyHint">No activity yet. Ask the agent to build or run something.</div></div>
+  </section>
+</main>
+
+<script>
+const chat = document.getElementById('chat');
+const activity = document.getElementById('activity');
+const input = document.getElementById('input');
+const connDot = document.getElementById('conn'), connTxt = document.getElementById('connTxt');
+const stateDot = document.getElementById('state'), stateTxt = document.getElementById('stateTxt');
+
+let ws, streamingBubble = null;
+const tasks = {};      // id -> {card, log}
+const toolRows = {};   // tool_use_id -> element (conductor-level rows)
+
+function atBottom(el){ return el.scrollHeight - el.scrollTop - el.clientHeight < 60; }
+function autoscroll(el, was){ if(was) el.scrollTop = el.scrollHeight; }
+function clearEmpty(){ const e = document.getElementById('emptyHint'); if(e) e.remove(); }
+
+// ---------- chat ----------
+function addChat(role, text){
+  const was = atBottom(chat);
+  const m = document.createElement('div'); m.className = 'msg ' + role;
+  m.innerHTML = '<div class="who">'+(role==='user'?'you':'agent')+'</div>';
+  const body = document.createElement('div'); body.className = 'body'; body.textContent = text;
+  m.appendChild(body); chat.appendChild(m); autoscroll(chat, was);
+  return m;
+}
+function appendDelta(text){
+  const was = atBottom(chat);
+  if(!streamingBubble){ streamingBubble = addChat('assistant',''); streamingBubble.classList.add('streaming'); }
+  streamingBubble.querySelector('.body').textContent += text;
+  autoscroll(chat, was);
+}
+function endAssistant(text){
+  if(streamingBubble){ streamingBubble.querySelector('.body').textContent = text; streamingBubble.classList.remove('streaming'); streamingBubble = null; }
+  else if(text && text.trim()) addChat('assistant', text);
+}
+function addThinking(text){
+  const was = atBottom(chat);
+  const t = document.createElement('div'); t.className = 'think filt-think'; t.textContent = '🧠 ' + text;
+  chat.appendChild(t); autoscroll(chat, was);
+}
+
+// ---------- activity: tasks ----------
+function ensureTask(id, goal){
+  if(tasks[id]) return tasks[id];
+  clearEmpty();
+  const card = document.createElement('div'); card.className = 'task';
+  card.innerHTML =
+    '<div class="head"><span class="id">'+id+'</span>'+
+    '<span class="goal">'+ (goal||'') +'</span>'+
+    '<span class="badge running">running</span>'+
+    '<button class="cancel">cancel</button></div>'+
+    '<ul class="todos" style="display:none"></ul>'+
+    '<div class="log"></div>';
+  card.querySelector('.head').onclick = (e)=>{ if(e.target.classList.contains('cancel')) return; card.classList.toggle('collapsed'); };
+  card.querySelector('.cancel').onclick = ()=> send({type:'cancel_task', id});
+  activity.prepend(card);
+  tasks[id] = { card, log: card.querySelector('.log'), goalEl: card.querySelector('.goal'), todosEl: card.querySelector('.todos') };
+  return tasks[id];
+}
+function taskLog(id, cls, text){
+  const t = tasks[id]; if(!t) return;
+  const was = atBottom(activity);
+  const line = document.createElement('div'); line.className = 'line ' + cls;
+  if(cls==='think') line.classList.add('filt-think'); if(cls.startsWith('tool')) line.classList.add('filt-tool');
+  line.textContent = text; t.log.appendChild(line); autoscroll(activity, was);
+}
+function setTaskStatus(id, status, summary){
+  const t = ensureTask(id);
+  const badge = t.card.querySelector('.badge');
+  badge.className = 'badge ' + status; badge.textContent = status;
+  if(['completed','failed','cancelled'].includes(status)){
+    t.card.querySelector('.cancel').style.display = 'none';
+    if(summary) taskLog(id, 'text', '▸ ' + summary);
+  }
+}
+
+// ---------- plan / todos (always-current) ----------
+function todoIcon(s){ return s==='completed' ? '✓' : (s==='in_progress' ? '⟳' : '○'); }
+function renderTodos(listEl, todos){
+  listEl.innerHTML = '';
+  todos.forEach(t=>{
+    const li = document.createElement('li'); li.className = 'todo-' + (t.status||'pending');
+    const ico = document.createElement('span'); ico.className='ico'; ico.textContent = todoIcon(t.status);
+    const txt = document.createElement('span'); txt.textContent = t.content || '';
+    li.appendChild(ico); li.appendChild(txt); listEl.appendChild(li);
+  });
+}
+function handleTodos(e){
+  if(e.source==='conductor'){
+    const panel = document.getElementById('planPanel');
+    renderTodos(document.getElementById('planList'), e.todos);
+    panel.classList.toggle('hidden', e.todos.length===0);
+  } else {
+    const t = ensureTask(e.source);
+    renderTodos(t.todosEl, e.todos);
+    t.todosEl.style.display = e.todos.length ? '' : 'none';
+  }
+}
+
+// ---------- activity: conductor tool rows + permissions + errors ----------
+function addRow(cls, html){ clearEmpty(); const was = atBottom(activity); const r = document.createElement('div'); r.className='row '+cls; r.innerHTML=html; activity.prepend(r); autoscroll(activity, was); return r; }
+
+function handleTool(e){
+  if(e.source && e.source.startsWith('task-')){
+    if(e.phase==='pre') taskLog(e.source, 'tool', '⚙ '+e.tool+'  '+compact(e.input));
+    else taskLog(e.source, 'tooldone', '   ↳ '+(e.summary||'done'));
+    return;
+  }
+  // conductor-level tool call
+  const key = e.tool_use_id || (e.tool+Math.random());
+  if(e.phase==='pre'){
+    const r = addRow('tool running filt-tool', '<span class="tag">⚙ '+e.tool+'</span> <span class="meta">'+compact(e.input)+'</span>');
+    toolRows[key] = r;
+  } else {
+    const r = toolRows[key];
+    if(r){ r.classList.remove('running'); r.classList.add('done'); r.innerHTML += '<div class="meta">↳ '+(e.summary||'done')+'</div>'; }
+    else addRow('tool done filt-tool', '<span class="tag">⚙ '+e.tool+'</span> <span class="meta">↳ '+(e.summary||'done')+'</span>');
+  }
+}
+
+function compact(obj){
+  if(obj==null) return '';
+  try { let s = JSON.stringify(obj); return s.length>120 ? s.slice(0,120)+'…' : s; } catch(_){ return String(obj); }
+}
+
+function handlePermission(e){
+  clearEmpty();
+  const r = addRow('perm filt-perm', '');
+  r.id = 'perm-' + e.id;
+  const src = e.source==='conductor' ? 'the agent' : e.source;
+  r.innerHTML = '<div><span class="tag">🔑 '+e.title+'</span></div>'+
+    '<div class="meta">'+src+' · '+e.tool+' '+compact(e.input)+'</div>'+
+    '<div class="acts"><button class="allow">Approve</button><button class="deny">Deny</button></div>';
+  r.querySelector('.allow').onclick = ()=>{ send({type:'permission_response', id:e.id, decision:'allow'}); };
+  r.querySelector('.deny').onclick  = ()=>{ send({type:'permission_response', id:e.id, decision:'deny'}); };
+}
+function resolvePermission(e){
+  const r = document.getElementById('perm-'+e.id);
+  if(r){ r.classList.add('resolved'); r.querySelector('.meta').textContent += '  → '+e.decision.toUpperCase(); }
+}
+
+// ---------- dispatch ----------
+function onEvent(e){
+  switch(e.type){
+    case 'user_echo': addChat('user', e.text); break;
+    case 'assistant_delta': if(e.source==='conductor') appendDelta(e.text); else taskLog(e.source,'text', e.text); break;
+    case 'assistant_end': if(e.source==='conductor') endAssistant(e.text); else if(e.text) taskLog(e.source,'text','💬 '+e.text); break;
+    case 'thinking': if(e.source==='conductor') addThinking(e.text); else taskLog(e.source,'think','🧠 '+e.text); break;
+    case 'tool': handleTool(e); break;
+    case 'todos': handleTodos(e); break;
+    case 'task':
+      if(e.action==='spawned') ensureTask(e.id, e.goal);
+      else if(e.action==='status') setTaskStatus(e.id, e.status, e.summary);
+      break;
+    case 'cli':
+      if(e.phase==='pre') addRow('tool filt-tool', '<span class="tag" style="color:#0f766e">⌨ CLI · '+e.tool+'</span> <span class="meta">'+compact(e.input)+'</span>');
+      break;
+    case 'permission_request': handlePermission(e); break;
+    case 'permission_resolved': resolvePermission(e); break;
+    case 'status':
+      if(e.source==='conductor'){ const busy = e.state==='busy';
+        stateDot.className = 'dot ' + (busy?'busy':'on'); stateTxt.textContent = e.state; }
+      break;
+    case 'mode': setModeUI(e.mode); break;
+    case 'error': addRow('err', '⚠ '+e.message); break;
+  }
+}
+
+// ---------- ws ----------
+function connect(){
+  ws = new WebSocket((location.protocol==='https:'?'wss':'ws')+'://'+location.host+'/ws');
+  ws.onopen = ()=>{ connDot.className='dot on'; connTxt.textContent='connected'; stateDot.className='dot on'; };
+  ws.onclose = ()=>{ connDot.className='dot'; connTxt.textContent='reconnecting…'; setTimeout(connect, 1200); };
+  ws.onmessage = (m)=>{ try{ onEvent(JSON.parse(m.data)); }catch(err){ console.error(err, m.data); } };
+}
+function send(obj){ if(ws && ws.readyState===1) ws.send(JSON.stringify(obj)); }
+
+// ---------- input ----------
+function submit(){ const t = input.value.trim(); if(!t) return; send({type:'user_message', text:t}); input.value=''; }
+document.getElementById('send').onclick = submit;
+input.addEventListener('keydown', (e)=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); submit(); } });
+document.getElementById('stopBtn').onclick = ()=> send({type:'interrupt'});
+
+// mode toggle
+function setModeUI(mode){ document.querySelectorAll('#modeToggle button').forEach(b=> b.classList.toggle('active', b.dataset.mode===mode)); }
+document.querySelectorAll('#modeToggle button').forEach(b=> b.onclick = ()=> send({type:'set_mode', mode:b.dataset.mode}));
+
+// filters
+document.querySelectorAll('#filters label').forEach(lab=>{
+  const f = lab.dataset.f, cb = lab.querySelector('input');
+  cb.onchange = ()=>{ lab.classList.toggle('off', !cb.checked);
+    document.querySelectorAll('.filt-'+f).forEach(el=> el.style.display = cb.checked?'':'none'); };
+});
+
+connect();
+</script>
+</body>
+</html>

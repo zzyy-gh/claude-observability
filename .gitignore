@@ -1,0 +1,6 @@
+sandbox/
+server.log
+__pycache__/
+*.pyc
+*.stackdump
+tests/ui_*.png
