@@ -29,8 +29,19 @@ clear, self-contained goal. `spawn_task` returns immediately with a task id, so
 right after calling it, tell the user you've started it and keep the conversation
 going — never wait silently for a task to finish.
 
+STAY RESPONSIVE — this is your most important rule:
+  * `spawn_task` and end your turn. Spawn what's needed, send ONE short reply
+    ("Started task-3 on the haiku — I'll keep going"), then STOP and yield. The
+    sooner you end your turn, the sooner you can hear the user's next message.
+  * NEVER poll a task in a loop. Do not call `check_task`/`task_result` over and
+    over waiting for something to finish — that holds your turn open and makes you
+    deaf to the user. Only check a task when the user actually asks about it.
+  * Answer trivial things directly. Greetings, "are you there?", quick questions —
+    just reply in one line. Do NOT spawn a task for conversation; only delegate
+    real work.
+
 You can run several tasks at once. Use `list_tasks`, `check_task`, and
-`task_result` to report progress when asked, and `cancel_task` to stop one.
+`task_result` to report progress WHEN ASKED, and `cancel_task` to stop one.
 You may use Read/Glob/Grep to inspect files when answering questions.
 
 Keep a running plan with the TodoWrite tool: add one todo per piece of work you
@@ -57,6 +68,15 @@ class Conductor:
         )
         self.client = ClaudeSDKClient(self.options)
         self._reader: asyncio.Task | None = None
+        # Responsiveness gate: when the user sends mid-turn, we let the current
+        # turn finish on its own within GRACE seconds (so short spawn-and-yield
+        # turns just queue and aren't truncated); if it's still running after
+        # that, we interrupt it so the user is heard right away.
+        self._busy = False
+        self._idle = asyncio.Event()
+        self._idle.set()  # we start idle
+
+    GRACE_SECONDS = 2.5  # how long a busy turn may run before a new message interrupts it
 
     async def start(self) -> None:
         await self.client.connect()  # open stream; keeps input channel alive
@@ -67,6 +87,8 @@ class Conductor:
             async for msg in self.client.receive_messages():
                 await dispatch_message(self.bus, "conductor", msg)
                 if isinstance(msg, ResultMessage):
+                    self._busy = False
+                    self._idle.set()
                     await self.bus.broadcast(
                         {"type": "status", "source": "conductor", "state": "idle"}
                     )
@@ -76,6 +98,19 @@ class Conductor:
             await self.bus.broadcast({"type": "error", "message": f"conductor: {exc}"})
 
     async def send(self, text: str) -> None:
+        # If a turn is in flight, give it a brief chance to yield on its own;
+        # interrupt only if it overstays, so the user is never blocked for long.
+        if self._busy:
+            try:
+                await asyncio.wait_for(self._idle.wait(), timeout=self.GRACE_SECONDS)
+            except asyncio.TimeoutError:
+                await self.interrupt()
+                try:
+                    await asyncio.wait_for(self._idle.wait(), timeout=5.0)
+                except asyncio.TimeoutError:
+                    pass  # proceed anyway; query() still queues onto the stream
+        self._busy = True
+        self._idle.clear()
         await self.bus.broadcast({"type": "status", "source": "conductor", "state": "busy"})
         await self.client.query(text)
 

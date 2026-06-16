@@ -31,10 +31,13 @@
   header .stop { background: #374151; color: #fff; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; }
 
   main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); min-height: 0; }
-  .col { background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
+  /* min-width:0 lets each grid column honor its 1fr share instead of being
+     forced wider by long unbreakable content (JSON, file paths) — without it,
+     the Activity column overflows and squeezes the chat. */
+  .col { background: var(--bg); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .col h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted);
             margin: 0; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .scroll { flex: 1; overflow-y: auto; padding: 14px 16px; }
+  .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 16px; }
 
   /* chat */
   .msg { margin-bottom: 12px; max-width: 92%; }
@@ -73,7 +76,9 @@
   .filters label.off { opacity: .4; }
 
   .row { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px;
-         padding: 6px 9px; border-radius: 6px; margin-bottom: 7px; border: 1px solid var(--line); background: var(--panel); }
+         padding: 6px 9px; border-radius: 6px; margin-bottom: 7px; border: 1px solid var(--line); background: var(--panel);
+         overflow-wrap: anywhere; }
+  .row .meta { overflow-wrap: anywhere; }
   .row .tag { font-weight: 700; }
   .row.tool { border-left: 3px solid var(--tool); }
   .row.tool.running { background: #eff6ff; }
